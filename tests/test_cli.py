@@ -168,3 +168,44 @@ def test_add_creates_the_store_on_demand(tmp_path, locks, capsys):
     lock = write_npm_lock(locks, 1, RECORDS)
     assert run_cli("--db", str(database), "add", str(lock)) == 0
     assert database.is_file()
+
+
+def test_corrupt_db_exits_cleanly_without_modifying_file(tmp_path, locks, capsys):
+    corrupt_db = tmp_path / "corrupt.db"
+    payload = b"not a sqlite database\x00\xff"
+    corrupt_db.write_bytes(payload)
+    lock = write_npm_lock(locks, 1, RECORDS)
+
+    for argv in (
+        ["add", str(lock)],
+        ["when", "left-pad"],
+        ["cache", "left-pad@1.3.0", "--ecosystem", "npm"],
+        ["diff", "left-pad", "1.0.0", "1.3.0", "--ecosystem", "npm"],
+        ["suspects", "--snapshot", "1"],
+        ["suspects", "1", "2"],
+    ):
+        assert run_cli("--db", str(corrupt_db), *argv) == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "error:" in captured.err
+        assert "Traceback" not in captured.err
+        assert corrupt_db.read_bytes() == payload
+
+
+def test_directory_db_path_exits_cleanly(tmp_path, capsys):
+    db_dir = tmp_path / "not_a_file"
+    db_dir.mkdir()
+    assert run_cli("--db", str(db_dir), "when", "left-pad") == 1
+    captured = capsys.readouterr()
+    assert "error:" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_empty_zero_byte_db_initializes_normally(tmp_path, locks, capsys):
+    empty_db = tmp_path / "empty.db"
+    empty_db.touch()
+    lock = write_npm_lock(locks, 1, RECORDS)
+    assert run_cli("--db", str(empty_db), "add", str(lock)) == 0
+    assert empty_db.stat().st_size > 0
+    assert run_cli("--db", str(empty_db), "when", "left-pad") == 0
+

@@ -13,7 +13,7 @@ from .difftool import NotCached, compare, format_report, load_artifact
 from .fetch import FetchError, cached_file, default_cache_dir, fetch
 from .models import file_sha256
 from .parsers import FORMATS, FormatError, detect_format, parse_lockfile
-from .store import Store, default_db_path
+from .store import Store, StoreError, default_db_path
 from .suspects import diff_install_hooks, find_typosquats_in_names
 
 USAGE_ERROR = 1
@@ -602,5 +602,8 @@ def main(argv: list[str] | None = None) -> int:
     except CommandError as error:
         print(f"error: {error}", file=sys.stderr)
         return error.code
+    except StoreError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return USAGE_ERROR
     except KeyboardInterrupt:
         return 130

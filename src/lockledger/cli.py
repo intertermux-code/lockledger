@@ -59,6 +59,17 @@ def parse_spec(spec: str) -> tuple[str, str]:
     return name, version
 
 
+def non_negative_int(value: str) -> int:
+    """Parse an integer CLI argument and reject negative values."""
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"invalid int value: '{value}'") from error
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(f"must be non-negative, got {parsed}")
+    return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lockledger",
@@ -115,7 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument(
         "--ecosystem", choices=ECOSYSTEMS, help="required when the package is not in the store"
     )
-    diff.add_argument("--limit", type=int, default=20, help="files shown per added/removed list")
+    diff.add_argument("--limit", type=non_negative_int, default=20, help="files shown per added/removed list")
     diff.add_argument("--json", action="store_true", help="emit machine-readable output")
 
     suspects = subparsers.add_parser(

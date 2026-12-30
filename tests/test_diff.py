@@ -165,6 +165,58 @@ def test_diff_bounded_lists_still_report_full_counts(tmp_path, db, cache_dir, ca
     assert len(result["files"]["added"]) == 25  # JSON keeps the complete list
 
 
+def test_diff_zero_limit_shows_counts_without_entries(tmp_path, db, cache_dir, capsys):
+    many = {f"src/module-{index:03d}.js": f"export const n = {index};\n" for index in range(3)}
+    before = npm_tarball(tmp_path / "a.tgz", "zero", "1.0.0")
+    after = npm_tarball(tmp_path / "b.tgz", "zero", "1.0.1", files=many)
+    stage(cache_dir, before, "npm", "zero", "1.0.0")
+    stage(cache_dir, after, "npm", "zero", "1.0.1")
+
+    assert diff(db, cache_dir, "zero", "1.0.0", "1.0.1", "--ecosystem", "npm", "--limit", "0") == 0
+    out = capsys.readouterr().out
+    assert "added (3):" in out
+    assert "module-" not in out
+    assert "... 3 more" in out
+
+
+def test_diff_rejects_negative_limit(tmp_path, db, cache_dir, capsys):
+    import pytest
+    from lockledger.difftool import format_report
+
+    before = npm_tarball(tmp_path / "a.tgz", "neg", "1.0.0")
+    after = npm_tarball(tmp_path / "b.tgz", "neg", "1.0.1", files={"a.js": "1\n", "b.js": "2\n"})
+    stage(cache_dir, before, "npm", "neg", "1.0.0")
+    stage(cache_dir, after, "npm", "neg", "1.0.1")
+
+    for bad in ("-1", "-5"):
+        assert diff(db, cache_dir, "neg", "1.0.0", "1.0.1", "--ecosystem", "npm", "--limit", bad) == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "non-negative" in captured.err
+
+    with pytest.raises(ValueError, match="non-negative"):
+        format_report(
+            {
+                "name": "neg",
+                "from": "1.0.0",
+                "to": "1.0.1",
+                "ecosystem": "npm",
+                "files": {
+                    "before_files": 1,
+                    "after_files": 2,
+                    "file_delta": 1,
+                    "added_count": 1,
+                    "removed_count": 0,
+                    "changed_count": 0,
+                    "added": ["a.js"],
+                    "removed": [],
+                    "changed": [],
+                },
+            },
+            sample_limit=-1,
+        )
+
+
 def test_diff_missing_tarball_exits_two_with_the_exact_cache_command(tmp_path, db, cache_dir, capsys):
     before = npm_tarball(tmp_path / "a.tgz", "halfgone", "1.0.0")
     stage(cache_dir, before, "npm", "halfgone", "1.0.0")

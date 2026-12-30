@@ -227,6 +227,8 @@ def compare(lookup, ecosystem: str, name: str, version_a: str, version_b: str) -
 
 def format_report(result: dict, sample_limit: int = SAMPLE_LIMIT) -> str:
     """Human-readable report; every field it prints also exists in --json output."""
+    if sample_limit < 0:
+        raise ValueError(f"sample_limit must be non-negative, got {sample_limit}")
     lines = []
     name = result.get("name", "")
     lines.append(f"{name} {result['from']} -> {result['to']} ({result['ecosystem']})")

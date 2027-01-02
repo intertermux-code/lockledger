@@ -209,3 +209,57 @@ def test_empty_zero_byte_db_initializes_normally(tmp_path, locks, capsys):
     assert empty_db.stat().st_size > 0
     assert run_cli("--db", str(empty_db), "when", "left-pad") == 0
 
+
+def test_concurrent_add_race_returns_existing_snapshot(db, locks, monkeypatch, capsys):
+    """A second writer that loses the insert race reports the winner's snapshot."""
+    from lockledger.models import PackageRecord
+    from lockledger.store import Store
+
+    lock = write_npm_lock(locks, 1, RECORDS)
+    real_find = Store.find_snapshot
+    calls = {"n": 0}
+
+    def racing_find(self, sha256, source):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            with Store(db) as other:
+                other.add_snapshot(
+                    source,
+                    sha256,
+                    "winner",
+                    "npm",
+                    [PackageRecord(name=n, version=v, ecosystem="npm") for n, v in RECORDS],
+                )
+            return None
+        return real_find(self, sha256, source)
+
+    monkeypatch.setattr(Store, "find_snapshot", racing_find)
+    assert run_cli("--db", str(db), "add", str(lock), "--label", "loser", "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    snap = payload["snapshots"][0]
+    assert snap["duplicate"] is True
+    assert snap["label"] == "winner"
+    assert snap["packages"] == len(RECORDS)
+
+
+def test_concurrent_add_subprocesses_all_succeed(db, locks):
+    import subprocess
+    import sys
+
+    lock = write_npm_lock(locks, 1, RECORDS)
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-m", "lockledger", "--db", str(db), "add", str(lock), "--label", f"w{i}", "--json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for i in range(6)
+    ]
+    for proc in procs:
+        out, err = proc.communicate(timeout=15)
+        assert proc.returncode == 0, err
+        assert "Traceback" not in err
+        payload = json.loads(out)
+        assert len(payload["snapshots"]) == 1
+

@@ -101,6 +101,27 @@ class Store:
         self.connection.commit()
         return snapshot_id
 
+    def ensure_snapshot(self, source: str, sha256: str, label: str, lock_format: str,
+                        records: list[PackageRecord]) -> tuple[sqlite3.Row, bool]:
+        """Insert a snapshot or return the existing row if another writer won the race."""
+        existing = self.find_snapshot(sha256, source)
+        if existing is not None:
+            return existing, True
+        try:
+            snapshot_id = self.add_snapshot(source, sha256, label, lock_format, records)
+        except sqlite3.IntegrityError:
+            self.connection.rollback()
+            existing = self.find_snapshot(sha256, source)
+            if existing is not None:
+                return existing, True
+            raise
+        except sqlite3.Error as error:
+            self.connection.rollback()
+            raise StoreError(f"{self.path}: {error}") from error
+        row = self.snapshot_by_id(snapshot_id)
+        assert row is not None
+        return row, False
+
     def package_count(self, snapshot_id: int) -> int:
         row = self.connection.execute(
             "SELECT count(name) FROM packages WHERE snapshot_id = ?", (snapshot_id,)

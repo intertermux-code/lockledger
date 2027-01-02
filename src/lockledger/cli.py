@@ -162,30 +162,29 @@ def command_add(args: argparse.Namespace) -> int:
 
             digest = file_sha256(path)
             source = str(path.resolve())
-            existing = store.find_snapshot(digest, source)
-            if existing:
+            row, duplicate = store.ensure_snapshot(source, digest, args.label, lock_format, records)
+            if duplicate:
                 entries.append(
                     {
-                        "id": existing["id"],
+                        "id": row["id"],
                         "source": source,
                         "sha256": digest,
-                        "label": existing["label"],
-                        "format": existing["format"],
-                        "packages": store.package_count(existing["id"]),
+                        "label": row["label"],
+                        "format": row["format"],
+                        "packages": store.package_count(row["id"]),
                         "duplicate": True,
                     }
                 )
                 if not args.json:
                     print(
-                        f"{source}: already snapshotted as #{existing['id']} "
-                        f"(label '{existing['label'] or '-'}'), unchanged"
+                        f"{source}: already snapshotted as #{row['id']} "
+                        f"(label '{row['label'] or '-'}'), unchanged"
                     )
                 continue
 
-            snapshot_id = store.add_snapshot(source, digest, args.label, lock_format, records)
             entries.append(
                 {
-                    "id": snapshot_id,
+                    "id": row["id"],
                     "source": source,
                     "sha256": digest,
                     "label": args.label,
@@ -196,7 +195,7 @@ def command_add(args: argparse.Namespace) -> int:
             )
             if not args.json:
                 print(
-                    f"{source}: snapshot #{snapshot_id} ({lock_format}), "
+                    f"{source}: snapshot #{row['id']} ({lock_format}), "
                     f"{len(records)} packages, label '{args.label or '-'}'"
                 )
 
